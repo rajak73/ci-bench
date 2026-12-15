@@ -1,0 +1,27 @@
+name: dft
+on:
+  push:
+    paths: ['dftjob/**']
+jobs:
+  opt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ["methoxypropan2ol k07", "methoxypropylamine k06", "methoxypropylamine k07", "pentanol k03", "pentanol k04", "pentylamine k03", "pentylamine k05", "ethylaminoethanol k04", "ethylaminoethanol k05", "ethylaminoethanol k06", "methoxymethylethylamine k05", "methoxymethylethylamine k06", "methoxymethylethylamine k07", "ethoxyethylamine k05", "valeronitrile k05", "pentanol k07", "pentenol k04", "pentenol k06", "methoxybutyronitrile k04", "methoxybutyronitrile k05", "methoxypropylamine k05", "methoxypropylamine k08", "pentylamine k04", "pentylamine k07", "methoxypropan2ol k04", "methoxypropan2ol k06", "methoxypropan2ol k08"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q pyscf==2.15.1 pyscf-dispersion==1.7.0 geometric==1.1.1
+      - name: optimise
+        run: |
+          set -- ${{ matrix.job }}
+          export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+          cd dftjob && python dft.py lib $1 $2 > log_$1_$2.txt 2>&1; tail -3 log_$1_$2.txt
+          mkdir -p out && cp lib/$1/dft_$2.json log_$1_$2.txt out/
+          echo "NAME=$1_$2" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with: {name: 'dft_${{ env.NAME }}', path: dftjob/out/}

@@ -1,0 +1,24 @@
+name: ref
+on:
+  push:
+    paths: ['refjob/**']
+jobs:
+  ref:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [p121, p131, p111, p101, p122, p123, p113, p132, p133, p141]
+    steps:
+      - uses: actions/checkout@v4
+      - run: lscpu | grep 'Model name'
+      - name: reference
+        run: |
+          docker run --rm --cpuset-cpus 0 -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -e ASSIGN_DUMP=/w/refjob/out/${{ matrix.case }}.dump.json -v $PWD:/w \
+            python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 \
+            sh /w/refjob/run_one.sh ${{ matrix.case }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'ref_${{ matrix.case }}', path: refjob/out/}
