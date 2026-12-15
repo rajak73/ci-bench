@@ -1,0 +1,15 @@
+name: bench
+on: [push]
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: lscpu | head -20; nproc; free -g
+      - run: pip install -q pyscf==2.15.1 pyscf-dispersion==1.7.0 geometric==1.1.1
+      - run: |
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          for v in default grid1_loose loose; do taskset -c 0 python bench_opt.py geom.json $v 2>&1 | grep -E 'matmul|first scf|grad cpu|RESULT|Error|error'; done
