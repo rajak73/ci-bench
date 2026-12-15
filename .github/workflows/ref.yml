@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [p121, p131, p111, p112, p101, p122, p123, p113, p132, p133, p141]
+        case: [p112, p133, p113, p122, p121, p131, p111, p101, p102, p123, p132, p141]
     steps:
       - uses: actions/checkout@v4
       - run: lscpu | grep 'Model name'

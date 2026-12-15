@@ -28,6 +28,7 @@ from scipy.optimize import least_squares
 
 MASS = {'H': 1.00782503207, 'C': 12.0, 'N': 14.0030740048, 'O': 15.99491461956}
 ZNUC = {'H': 1, 'C': 6, 'N': 7, 'O': 8}
+C13 = 13.00335483507
 C_ROT = 505379.0091                 # MHz amu A^2
 MHZ_PER_K = 20836.61912
 ANG = 0.529177210903
@@ -384,7 +385,7 @@ def _match_count(pred, peaks_f, tol):
     return d
 
 
-def triple_search(seed, mu, peaks, window=0.12, top=30, T=1.5):
+def triple_search(seed, mu, peaks, window=0.12, top=80, T=1.5):
     """Autofit-style search around one seed; returns refined candidate constant sets with scores."""
     pf, pi = peaks[:, 0], peaks[:, 1]
     cd0 = (0.0,) * 5
@@ -457,7 +458,15 @@ def _triple_from_anchors(seed, mu, peaks, window, top, T, L, rows, nu0, G, ok, r
         cand.append(idx)
     if any(len(c) == 0 for c in cand):
         return []
-    P = np.array(np.meshgrid(pf[cand[0]], pf[cand[1]], pf[cand[2]], indexing='ij')).reshape(3, -1).T
+    K = np.array(np.meshgrid(cand[0], cand[1], cand[2], indexing='ij')).reshape(3, -1).T
+    # the three peaks must stand roughly in the predicted intensity ratios (the temperature, hyperfine splitting and
+    # blends move a ratio by up to a factor of about four)
+    I = L[[rows[0], rows[1], rows[2]], 1]
+    lr = np.log(pi[K[:, 1:]] / pi[K[:, :1]]) - np.log(I[1:] / I[0])[None, :]
+    K = K[np.all(np.abs(lr) < math.log(5.0), axis=1)]
+    if len(K) == 0:
+        return []
+    P = pf[K]
     try:
         Ginv = np.linalg.inv(G[:3])
     except np.linalg.LinAlgError:
@@ -509,6 +518,8 @@ def _triple_from_anchors(seed, mu, peaks, window, top, T, L, rows, nu0, G, ok, r
     cand.sort(key=lambda t: -t[0])
     out = []
     for sc, x in cand[:3]:
+        if not _physical(x):
+            continue
         res = refine_rigid(x, mu, peaks, T)
         if res is not None:
             out.append(res)
@@ -532,6 +543,11 @@ def intensity_score(abc, mu, peaks, T=1.5, ntop=40, tol=0.8):
     return int(np.sum(m & (np.abs(lr - np.median(lr[m])) < math.log(3.0))))
 
 
+def _physical(x):
+    x = np.asarray(x, float)[:3]
+    return bool(np.all(np.isfinite(x)) and x[2] > 0 and x[0] >= x[1] >= x[2])
+
+
 def refine_rigid(abc, mu, peaks, T=1.5, tols=(1.5, 0.8, 0.5)):
     """Iterative match-and-fit of a rigid rotor (with quartic CD once enough lines) to the peak list."""
     pf = peaks[:, 0]
@@ -539,6 +555,8 @@ def refine_rigid(abc, mu, peaks, T=1.5, tols=(1.5, 0.8, 0.5)):
     x = np.array(abc, float)
     matched = None
     for tol in tols:
+        if not _physical(x):
+            return None
         L = predict(tuple(x[:3]), tuple(cd), mu, T)
         if len(L) == 0:
             return None
@@ -570,11 +588,13 @@ def refine_rigid(abc, mu, peaks, T=1.5, tols=(1.5, 0.8, 0.5)):
             return (gu - gl)[:, :nfree] / 0.05
         p0 = np.r_[x[:3], cd] if nfree == 8 else x[:3]
         sol = least_squares(res, p0, jac=jac, loss='soft_l1', f_scale=3.0,
-                            x_scale=np.r_[x[:3] * 1e-3, np.full(5, 1e-3)][:nfree])
+                            x_scale=np.r_[np.abs(x[:3]) * 1e-3 + 1e-6, np.full(5, 1e-3)][:nfree])
         x = sol.x[:3]
         if nfree == 8:
             cd = sol.x[3:8]
         matched = (qn, obs)
+    if not _physical(x):
+        return None
     L = predict(tuple(x), tuple(cd), mu, T)
     Lt = L[np.argsort(-L[:, 1])][:40]
     d = _match_count(Lt[:, 0], pf, 0.3)
@@ -624,6 +644,61 @@ def scan_1d(sp, peaks, which, T=1.5, span=0.05, nstep=400):
     if best is not None:
         out['abc'] = np.array(best[1])
     return out
+
+
+def a_scan(params, mu, peaks, T=1.5, span=0.015, step=0.1):
+    """A of a rotor seen mostly in lines that keep Ka (a-type R branches of a near-prolate rotor) is barely tied to
+    them. Scan A alone (B, C and the distortion constants held) over +-1.5 % in 0.1 MHz steps, linearly in A, and keep
+    the value at which the strong A-sensitive lines (b- and c-type) land on peaks of the species' intensity scale;
+    return the new parameters, or None when no value does clearly better than the current one."""
+    pf, ph = peaks[:, 0], peaks[:, 1]
+    p = np.array(params, float)
+    L0 = predict(tuple(p[:3]), tuple(p[3:8]), mu, T)
+    if len(L0) < 6:
+        return None
+    L0 = L0[np.argsort(-L0[:, 1])][:150]
+    h = 1.0
+    L1 = predict((p[0] + h, p[1], p[2]), tuple(p[3:8]), mu, T)
+    key = {tuple(r[2:8].astype(int)): r[0] for r in L1}
+    nu1 = np.array([key.get(tuple(r[2:8].astype(int)), np.nan) for r in L0])
+    g = (nu1 - L0[:, 0]) / h
+    ok = np.isfinite(g)
+    d0 = _match_count(L0[:, 0], pf, 0.05)
+    flat = ok & (np.abs(g) < 0.05) & (d0 < 0.05)
+    if flat.sum() < 3:
+        return None
+    j = np.searchsorted(pf, L0[flat, 0]); j0 = np.clip(j - 1, 0, len(pf) - 1); j1 = np.clip(j, 0, len(pf) - 1)
+    near = np.where(np.abs(pf[j0] - L0[flat, 0]) < np.abs(pf[j1] - L0[flat, 0]), j0, j1)
+    lr0 = float(np.median(np.log(ph[near] / L0[flat, 1])))
+    sel = np.nonzero(ok & (np.abs(g) > 0.2))[0][:40]
+    if len(sel) < 4:
+        return None
+    w = np.sqrt(L0[sel, 1] / L0[sel, 1].max())
+
+    def score(nu):
+        d = _match_count(nu.ravel(), pf, 0.25).reshape(nu.shape)
+        jj = np.clip(np.searchsorted(pf, nu.ravel()), 1, len(pf) - 1)
+        nn = np.where(np.abs(pf[jj - 1] - nu.ravel()) < np.abs(pf[jj] - nu.ravel()), jj - 1, jj).reshape(nu.shape)
+        lr = np.log(ph[nn] / L0[sel, 1][None, :])
+        good = (d < 0.25) & (np.abs(lr - lr0) < math.log(3.0))
+        return (good * w[None, :]).sum(1), good.sum(1)
+    deltas = np.arange(-span * p[0], span * p[0] + step, step)
+    sc, _ = score(L0[sel, 0][None, :] + deltas[:, None] * g[sel][None, :])
+    b = int(np.argmax(sc - 1e-6 * np.abs(deltas)))
+    if abs(deltas[b]) < 0.5:
+        return None
+    q = p.copy(); q[0] += deltas[b]
+    if not _physical(q):
+        return None
+    # check with the exact positions at the new A
+    L2 = predict(tuple(q[:3]), tuple(q[3:8]), mu, T)
+    key = {tuple(r[2:8].astype(int)): r[0] for r in L2}
+    nu2 = np.array([key.get(tuple(r[2:8].astype(int)), np.nan) for r in L0[sel]])
+    if not np.all(np.isfinite(nu2)):
+        return None
+    _, n_new = score(nu2[None, :])
+    _, n_old = score(L0[sel, 0][None, :])
+    return q if n_new[0] >= n_old[0] + 2 else None
 
 
 def scan_2d(abc, mu, peaks, T=1.5, span=0.03, n=31, keep=3):
@@ -1133,31 +1208,72 @@ def window_distance(b0, be):
     return float(np.max(np.maximum(WIN[0] - r, 0) + np.maximum(r - WIN[1], 0)))
 
 
-def assign_labels(species, cands, nitrogen, budget_s):
+def _from_cache(c):
+    v = CACHE[c['label']]
+    return {'be': np.array(v['be']), 'mu': np.array(v['mu']),
+            'chi': np.array(v['chi']) if v.get('chi') is not None else None,
+            'xyz': np.array(v['xyz']) if v.get('xyz') is not None else None}
+
+
+def isotopologue_of(sp, species):
+    """A labelled conformer whose singly 13C-substituted constants (from its optimised geometry, with the conformer's
+    own ground-state shift) are the species' constants: the species is that isotopologue, not a conformer."""
+    for o in species:
+        if o is sp or o.get('label') is None or o.get('window_distance', np.inf) >= 5e-4:
+            continue
+        xyz, sym = o['cand']['opt'].get('xyz'), o['cand']['symbols']
+        if xyz is None:
+            continue
+        shift = np.asarray(o['abc']) / o['cand']['opt']['be']
+        for k, a in enumerate(sym):
+            if a != 'C':
+                continue
+            m = [MASS[x] for x in sym]
+            m[k] = C13
+            be_k, _ = inertia(sym, np.asarray(xyz), m)
+            if np.max(np.abs(np.asarray(sp['abc']) / (be_k * shift) - 1)) < 3e-4:
+                return o['label']
+    return None
+
+
+def assign_labels(species, cands, nitrogen, budget_s, peaks, max_new=2):
     """Label each species: candidates whose GFN2-xTB constants lie within 20 % of the fitted ground-state constants,
-    optimised with B3LYP-D3(BJ)/def2-SVP (those optimised already first, then in order of xTB closeness) until one puts
-    the fitted constants inside the 0.1-0.6 % window (the notes guarantee that only one candidate does)."""
-    for sp in species:
+    those optimised already first, then in order of xTB closeness, at most two new B3LYP-D3(BJ)/def2-SVP
+    optimisations per species and none started after the CPU budget, until one puts the fitted constants inside the
+    0.1-0.6 % window (the notes guarantee that only one candidate does). Strong species closest to a candidate go
+    first; a species that is the 13C isotopologue of a labelled conformer is not labelled."""
+    def xdist(sp):
+        return min(float(np.max(np.abs(c['abc_geom'] / sp['abc'] - 1))) for c in cands)
+
+    def height(sp):
+        ex = sorted(sp.get('explains', ()))
+        return float(np.median(peaks[ex, 1])) if ex else 0.0
+    hmax = max([height(sp) for sp in species] + [1e-9])
+    for sp in sorted(species, key=lambda sp: (height(sp) < 0.05 * hmax, xdist(sp))):
         if sp.get('window_distance', np.inf) < 5e-4:
             continue                                     # labelled already
         b0 = sp['abc']
-        # candidates already optimised first (no cost), then the others whose GFN2-xTB constants lie within 20 %,
-        # closest first: xTB constants can be more than 12 % off
+        sp['label'], sp['cand'], sp['window_distance'] = None, None, np.inf
+        iso = isotopologue_of(sp, species)
+        if iso is not None:
+            sp['isotopologue_of'] = iso
+            continue
         short = shortlist(b0, cands, width=0.20)
         short = [c for c in short if 'opt' in c] + [c for c in short if 'opt' not in c]
         sp['shortlist'] = [c['label'] for c in short]
-        sp['label'], sp['cand'], sp['window_distance'] = None, None, np.inf
+        new = 0
         for c in short:
             if 'opt' not in c:
+                if new >= max_new:
+                    break
                 if c['label'] in CACHE:
-                    v = CACHE[c['label']]
-                    c['opt'] = {'be': np.array(v['be']), 'mu': np.array(v['mu']),
-                                'chi': np.array(v['chi']) if v.get('chi') is not None else None}
+                    c['opt'] = _from_cache(c)
                 elif time.process_time() - T0 > budget_s:
-                    continue
+                    break
                 else:
                     c['opt'] = dft_properties(c['symbols'], c['xyz'], nitrogen)
                 c['opt_by'] = 'label'
+                new += 1
             wd = window_distance(b0, c['opt']['be'])
             if wd < sp['window_distance']:
                 sp['label'], sp['cand'], sp['window_distance'] = c['label'], c, wd
@@ -1198,7 +1314,7 @@ def fit_abundances(species, peaks, nitrogen):
 # ============================================================================== main
 def main():
     mdir, out_json = sys.argv[1], sys.argv[2]
-    budget = float(os.environ.get('ASSIGN_BUDGET_S', '600'))
+    budget = float(os.environ.get('ASSIGN_BUDGET_S', '700'))
     mol, peaks = load(mdir)
     nitrogen = bool(mol.get('nitrogen', 0))
     cache_file = os.path.join(mdir, 'dft_cache.json')
@@ -1233,6 +1349,11 @@ def main():
         if not fits:
             return False
         rigid = max(fits, key=lambda r: (r['n_distinct'], -r['rms_mhz']))
+        alt = a_scan(rigid['params'], sp['mu'], peaks)
+        if alt is not None:
+            r = final_fit(dict(sp, abc=alt[:3], cd=alt[3:8]), peaks, False)
+            if r is not None and r['n_distinct'] > rigid['n_distinct']:
+                rigid = r
         if rigid['n_distinct'] < 12:
             return False
         sp['abc'], sp['cd'] = rigid['params'][:3].copy(), rigid['params'][3:8].copy()
@@ -1248,41 +1369,8 @@ def main():
 
     for sp in seeds[:8]:
         add_species(sp)
-    species = assign_labels(species, cands, nitrogen, budget)
-    # strong lines nobody explains yet: optimise up to two more candidates (lowest xTB energy first) and search near
-    # their B3LYP-D3(BJ)/def2-SVP constants (a conformer whose GFN2-xTB constants are too far off for the search)
-    strong = np.nonzero(peaks[:, 1] > 0.05 * peaks[:, 1].max())[0]
-    n_extra = 0
-    for c in sorted(cands, key=lambda c: c['e_rel']):
-        if 'opt' not in c and (n_extra >= 2 or c['label'] not in CACHE and time.process_time() - T0 > budget):
-            continue
-        explained = set().union(*[s_.get('explains', set()) for s_ in species]) if species else set()
-        left = [i for i in strong if all(abs(peaks[i, 0] - peaks[j, 0]) > 0.3 for j in explained)]
-        if len(left) < 3:
-            break
-        if 'opt' not in c and c['label'] not in CACHE and os.environ.get('ASSIGN_CACHE_ONLY'):
-            c['opt_by'] = 'search (not cached)'     # authoring runs: counts as an optimisation that finds nothing
-            n_extra += 1
-            continue
-        if 'opt' not in c:
-            if c['label'] in CACHE:
-                v = CACHE[c['label']]
-                c['opt'] = {'be': np.array(v['be']), 'mu': np.array(v['mu']),
-                            'chi': np.array(v['chi']) if v.get('chi') is not None else None}
-            elif time.process_time() - T0 > budget:
-                continue
-            else:
-                c['opt'] = dft_properties(c['symbols'], c['xyz'], nitrogen)
-            c['opt_by'] = 'search'
-            n_extra += 1
-        guess = c['opt']['be'] * (1 - 0.0035)
-        if any(np.all(np.abs(s_['abc'] / guess - 1) < 0.008) for s_ in species):
-            continue
-        for res in triple_search(tuple(guess), c['opt']['mu'], peaks, window=0.012):
-            if res['score'] >= 10 and add_species(dict(res, mu=c['opt']['mu'])):
-                assign_labels(species[-1:], cands, nitrogen, budget)
-                break
-    species = assign_labels(species, cands, nitrogen, budget)        # optimisations of the search may label more
+    species = assign_labels(species, cands, nitrogen, budget, peaks)
+    all_species = list(species)
     species = [sp for sp in species if sp['label'] is not None and sp['window_distance'] < 1.5e-3]
     fitted = []
     for sp in species:
@@ -1313,7 +1401,6 @@ def main():
         out['conformers'][sp['label']] = e
     with open(out_json, 'w') as f:
         json.dump(out, f, indent=1)
-    print('TOTAL_CPU %.1f' % (time.process_time() - T0), file=sys.stderr)
     dump = os.environ.get('ASSIGN_DUMP')                    # authoring diagnostics only
     if dump:
         rows = []
@@ -1322,7 +1409,10 @@ def main():
                          'shortlist': sp.get('shortlist', []),
                          'n_lines': int(sp.get('n_lines', 0)), 'rms_mhz': float(sp.get('rms_mhz', 0)),
                          'peak_height_sum': float(peaks[sp['obs_idx'], 1].sum())})
-        json.dump({'species': rows, 'trot': float(T),
+        allsp = [{'abc': [float(v) for v in sp['abc']], 'label': sp.get('label'), 'n_distinct': int(sp.get('n_distinct', 0)),
+                  'window_distance': float(sp.get('window_distance', -1)), 'isotopologue_of': sp.get('isotopologue_of'),
+                  'shortlist': sp.get('shortlist', [])} for sp in all_species]
+        json.dump({'species': rows, 'trot': float(T), 'all_species': allsp, 'cpu_s': time.process_time() - T0,
                    'candidates': [{'label': c['label'], 'abc_xtb': [float(v) for v in c['abc_geom']],
                                    'e_rel': float(c['e_rel']), 'dft_by': c.get('opt_by'), 'opt_cpu': (c.get('opt') or {}).get('cpu'), 't_end': (c.get('opt') or {}).get('t_end')} for c in cands]},
                   open(dump, 'w'), indent=1)
