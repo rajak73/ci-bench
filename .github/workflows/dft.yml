@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        job: ["methoxypropan2ol k07", "methoxypropylamine k06", "methoxypropylamine k07", "pentanol k03", "pentanol k04", "pentylamine k03", "pentylamine k05", "ethylaminoethanol k04", "ethylaminoethanol k05", "ethylaminoethanol k06", "methoxymethylethylamine k05", "methoxymethylethylamine k06", "methoxymethylethylamine k07", "ethoxyethylamine k05", "valeronitrile k05", "pentanol k07", "pentenol k04", "pentenol k06", "methoxybutyronitrile k04", "methoxybutyronitrile k05", "methoxypropylamine k05", "methoxypropylamine k08", "pentylamine k04", "pentylamine k07", "methoxypropan2ol k04", "methoxypropan2ol k06", "methoxypropan2ol k08"]
+        job: ["ethoxyethanol k06", "ethoxyethanol k07", "ethoxyethanol k08", "ethylaminoethanol k07", "ethylaminoethanol k08", "hexanal k04", "hexanal k05", "hexanal k06", "methoxybutyronitrile k03", "methoxybutyronitrile k07", "methoxymethylethylamine k03", "methoxymethylethylamine k04", "methoxymethylethylamine k08", "methoxypropan2ol k03", "methoxypropanol k03", "methoxypropanol k04", "methoxypropanol k05", "methoxypropanol k06", "methoxypropanol k07", "methoxypropanol k08", "methoxypropylamine k03", "methoxypropylamine k04", "pentanol k05", "pentanol k06", "pentanol k08", "pentenol k05", "pentenol k07", "pentenol k08", "pentylamine k06", "pentylamine k08", "valeronitrile k03", "valeronitrile k04", "valeronitrile k06"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
