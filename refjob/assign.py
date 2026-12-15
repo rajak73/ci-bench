@@ -947,6 +947,8 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
     undetermined = set()            # distortion constants the matched lines do not determine (kept at zero)
     model = None
     for jmax, tol in plan:
+        if not np.all(np.isfinite(p)) or np.any(p[:3] <= 0) or not p[0] >= p[1] >= p[2]:
+            return None                                  # the fit ran away
         model = LineModel(p, mu, nitrogen, T, ntop=150)
         pk, _ = model.profile_peaks_jac(p)
         if len(pk) == 0:
@@ -992,7 +994,14 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
         ncd = 0 if jmax <= 3 else 2 if jmax <= 5 else 4 if jmax <= 7 else 5
         nlines = len(set(lines[pidx]))
         ncd = min(ncd, 0 if nlines < 15 else 2 if nlines < 25 else 4 if nlines < 35 else 5, MAX_CD)
-        free[[i for i in cd_order[:ncd] if i not in undetermined]] = True
+        # Delta_K and delta_K need lines with Ka >= 2: with Ka = 0, 1 alone they only shift A - Delta_K and B - C.
+        # Without three such lines keep them at zero, moving Delta_K into A so that the Ka = 1 levels stay put
+        ka = np.maximum(model.rows[lines[pidx], 3], model.rows[lines[pidx], 6])
+        no_k2 = len(set(lines[pidx][ka >= 2])) < 3
+        if no_k2 and (p[5] != 0.0 or p[7] != 0.0):
+            p[0] -= p[5]
+            p[5] = p[7] = 0.0
+        free[[i for i in cd_order[:ncd] if i not in undetermined and not (no_k2 and i in (5, 7))]] = True
         if nitrogen:
             free[8:] = True
 
@@ -1023,7 +1032,7 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
             _, jq = both(x)
             return jq[pidx][:, free] / 0.005
         p_before = p.copy()
-        sol = least_squares(res, p[free], jac=jac, x_scale=np.r_[p[:3] * 1e-5, np.full(5, 1e-4), 0.1, 0.1][free],
+        sol = least_squares(res, p[free], jac=jac, x_scale=np.r_[np.abs(p[:3]) * 1e-5 + 1e-6, np.full(5, 1e-4), 0.1, 0.1][free],
                             loss=FIT_LOSS, f_scale=4.0, max_nfev=40)
         p[free] = sol.x
         if free[3:8].any():
@@ -1039,11 +1048,13 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
                 p[bad] = 0.0
                 free[bad] = False
                 sol = least_squares(res, p[free], jac=jac,
-                                    x_scale=np.r_[p[:3] * 1e-5, np.full(5, 1e-4), 0.1, 0.1][free],
+                                    x_scale=np.r_[np.abs(p[:3]) * 1e-5 + 1e-6, np.full(5, 1e-4), 0.1, 0.1][free],
                                     loss=FIT_LOSS, f_scale=4.0, max_nfev=40)
                 p[free] = sol.x
         if os.environ.get('ASSIGN_DEBUG'):
             print('fit J<=%d tol %.2f matched %d lines %d nfree %d' % (jmax, tol, len(obs), nlines, int(free.sum())), ' '.join('%.4f' % v for v in p[:3]), ' '.join('%.2f' % (v * 1e3) for v in p[3:8]), ' '.join('%.3f' % v for v in p[8:]), flush=True)
+    if not np.all(np.isfinite(p)) or np.any(p[:3] <= 0) or not p[0] >= p[1] >= p[2]:
+        return None
     model = LineModel(p, mu, nitrogen, T, ntop=150)
     pk = model.profile_peaks(p)
     obs, pi = _match(pf, pk[:, 0], 0.02)
