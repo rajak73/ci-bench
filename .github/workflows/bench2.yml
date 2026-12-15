@@ -1,0 +1,20 @@
+name: bench2
+on:
+  push:
+    paths: ['bench2/**']
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ["pentenol_k03 grid2", "pentenol_k03 grid2_tol7", "methoxypropylamine_k01 grid2", "methoxypropylamine_k01 grid2_tol7", "ethoxyethanol_k02 grid2", "ethoxyethanol_k02 grid2_tol7", "hexanal_k01 grid2", "hexanal_k01 grid2_tol7"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -q pyscf==2.15.1 pyscf-dispersion==1.7.0 geometric==1.1.1
+      - run: |
+          export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+          cd bench2 && taskset -c 0 python opt2.py ${{ matrix.case }} 2>&1 | grep -E 'RESULT|Error'
