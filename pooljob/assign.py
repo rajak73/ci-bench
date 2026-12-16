@@ -28,6 +28,7 @@ from scipy.optimize import least_squares
 
 MASS = {'H': 1.00782503207, 'C': 12.0, 'N': 14.0030740048, 'O': 15.99491461956}
 ZNUC = {'H': 1, 'C': 6, 'N': 7, 'O': 8}
+A_SIG_MAX = 0.3
 C13 = 13.00335483507
 C_ROT = 505379.0091                 # MHz amu A^2
 MHZ_PER_K = 20836.61912
@@ -707,10 +708,14 @@ def scan_2d(abc, mu, peaks, T=1.5, span=0.03, n=31, keep=3):
     pf, ph = peaks[:, 0], peaks[:, 1]
     A0, B0, C0 = abc
     sm, df0 = B0 + C0, B0 - C0
+    # B - C of a search seed can be far off when the found lines barely depend on it (a nearly symmetric top),
+    # so the B - C axis is never narrower than a few percent of B + C, in steps of at most 1 MHz
+    w = max(span * df0, min(0.03 * sm, 80.0))
+    dfs = df0 + np.linspace(-w, w, max(n, int(2 * w) + 1))
     grid = []
     for fa in np.linspace(1 - span, 1 + span, n):
-        for fd in np.linspace(1 - span, 1 + span, n):
-            a, df = A0 * fa, df0 * fd
+        for df in dfs:
+            a = A0 * fa
             x = (a, 0.5 * (sm + df), 0.5 * (sm - df))
             if not x[0] > x[1] > x[2] > 0:
                 continue
@@ -718,7 +723,7 @@ def scan_2d(abc, mu, peaks, T=1.5, span=0.03, n=31, keep=3):
     grid.sort(key=lambda t: -t[0])
     out = []
     for sc, x in grid:
-        if all(max(abs(x[0] / y[0] - 1), abs((x[1] - x[2]) / (y[1] - y[2]) - 1)) > 0.003 for _, y in out):
+        if all(max(abs(x[0] / y[0] - 1), abs((x[1] - x[2]) - (y[1] - y[2])) / max(y[1] - y[2], 0.1 * w)) > 0.003 for _, y in out):
             out.append((sc, x))
         if len(out) == keep:
             break
@@ -1129,7 +1134,7 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
         # A not tied by the matched lines (a-type lines of a near-prolate rotor): keep it where it was and refit
         fidx = np.nonzero(free)[0]
         sig = np.sqrt(np.maximum(np.diag(np.linalg.pinv(sol.jac.T @ sol.jac)), 0.0))
-        if free[0] and sig[0] > 0.3:
+        if free[0] and sig[0] > A_SIG_MAX:
             keep = p.copy()
             p = p_before.copy()
             p[[i for i in range(10) if not free[i]]] = keep[[i for i in range(10) if not free[i]]]
@@ -1363,6 +1368,20 @@ def main():
             r = final_fit(dict(sp, abc=alt[:3], cd=alt[3:8]), peaks, False)
             if r is not None and r['n_distinct'] > rigid['n_distinct']:
                 rigid = r
+        p = rigid['params']
+        if (2 * p[1] - p[0] - p[2]) / (p[0] - p[2]) < -0.95:
+            # nearly prolate: the a-type lines that found the rotor hardly tie A, which can sit several percent away;
+            # look for the A-sensitive lines over a wide range
+            for k in (-4, -3, -2, -1, 1, 2, 3, 4):
+                q = np.array(p, float)
+                q[0] *= 1 + 0.025 * k
+                if not _physical(q):
+                    continue
+                alt = a_scan(q, sp['mu'], peaks)
+                st = alt if alt is not None else q
+                r = final_fit(dict(sp, abc=st[:3], cd=st[3:8]), peaks, False)
+                if r is not None and r['n_distinct'] > rigid['n_distinct']:
+                    rigid = r
         if nitrogen and 5 <= rigid['n_distinct'] < 12:
             # partly resolved 14N components move the peak maxima off the rigid lines: count with the hyperfine model
             r = final_fit(dict(sp, abc=rigid['params'][:3], cd=rigid['params'][3:8]), peaks, True)
