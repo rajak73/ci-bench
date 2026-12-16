@@ -438,6 +438,10 @@ def triple_search(seed, mu, peaks, window=0.12, top=80, T=1.5):
     rel = np.minimum(reach, nus * window)
     out = _triple_from_anchors(seed, mu, peaks, window, top, T, L, rows, nu0, G, ok, rel, list(t1))
     out += _triple_from_anchors(seed, mu, peaks, window, top, T, L, rows, nu0, G, ok, reach, list(t2))
+    # a backup anchor set sharing at most one line with the first, in case noise or a blend hides one anchor peak
+    alt = [z[2] for z in sorted(trip, key=lambda z: -z[0]) if len(set(z[2]) & set(t1)) <= 1]
+    if alt:
+        out += _triple_from_anchors(seed, mu, peaks, window, top, T, L, rows, nu0, G, ok, rel, list(alt[0]))
     out.sort(key=lambda r: -r['score'])
     uniq = []
     for r in out:
