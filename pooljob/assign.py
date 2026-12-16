@@ -1126,6 +1126,9 @@ def final_fit(species, peaks, nitrogen, chi0=None, T=1.5, quick=False):
             fidx = np.nonzero(free)[0]
             sig = np.sqrt(np.maximum(np.diag(np.linalg.pinv(sol.jac.T @ sol.jac)), 0.0))
             bad = [int(i) for k, i in enumerate(fidx) if 3 <= i < 8 and sig[k] > 0.002 and abs(p[i]) < 3 * sig[k]]
+            # a quartic constant above 2e-4 A (MHz where real ones are kHz) has run off along a degenerate
+            # direction (A against Delta_K when the Ka >= 2 lines are few or weak): treat it as undetermined
+            bad += [int(i) for i in fidx if 3 <= i < 8 and abs(p[i]) > 2e-4 * p_before[0] and int(i) not in bad]
             if bad:
                 undetermined.update(bad)
                 p = p_before.copy()
