@@ -1,0 +1,82 @@
+name: pool
+on:
+  push:
+    paths: ['pooljob/go']
+jobs:
+  pool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include: [
+          {id: p201, name: ethoxyethanol, present: 'k02:0.579,k04:0.421', ncand: 8, seed: 42033},
+          {id: p202, name: ethoxyethanol, present: 'k02:0.784,k04:0.216', ncand: 8, seed: 48680},
+          {id: p203, name: ethoxyethanol, present: 'k02:0.690,k03:0.310', ncand: 8, seed: 68020},
+          {id: p204, name: ethoxyethanol, present: 'k02:0.556,k03:0.444', ncand: 8, seed: 9505},
+          {id: p205, name: ethylaminoethanol, present: 'k01:0.715,k02:0.285', ncand: 8, seed: 16364},
+          {id: p206, name: ethylaminoethanol, present: 'k01:0.723,k02:0.277', ncand: 8, seed: 65483},
+          {id: p207, name: ethylaminoethanol, present: 'k02:0.588,k03:0.412', ncand: 8, seed: 14838},
+          {id: p208, name: ethylaminoethanol, present: 'k02:0.609,k03:0.391', ncand: 8, seed: 25410},
+          {id: p209, name: hexanal, present: 'k01:0.652,k03:0.348', ncand: 8, seed: 36112},
+          {id: p210, name: hexanal, present: 'k01:0.680,k03:0.320', ncand: 8, seed: 959},
+          {id: p211, name: hexanal, present: 'k02:0.639,k03:0.361', ncand: 8, seed: 3445},
+          {id: p212, name: hexanal, present: 'k02:0.648,k03:0.352', ncand: 8, seed: 17527},
+          {id: p213, name: methoxybutyronitrile, present: 'k01:0.702,k02:0.298', ncand: 8, seed: 48603},
+          {id: p214, name: methoxybutyronitrile, present: 'k01:0.616,k02:0.384', ncand: 8, seed: 82488},
+          {id: p215, name: methoxybutyronitrile, present: 'k02:0.739,k03:0.261', ncand: 8, seed: 94781},
+          {id: p216, name: methoxybutyronitrile, present: 'k02:0.623,k03:0.377', ncand: 8, seed: 67199},
+          {id: p217, name: methoxymethylethylamine, present: 'k01:0.629,k02:0.371', ncand: 8, seed: 90397},
+          {id: p218, name: methoxymethylethylamine, present: 'k01:0.648,k02:0.352', ncand: 8, seed: 90136},
+          {id: p219, name: methoxymethylethylamine, present: 'k02:0.786,k04:0.214', ncand: 8, seed: 12369},
+          {id: p220, name: methoxymethylethylamine, present: 'k02:0.699,k04:0.301', ncand: 8, seed: 42660},
+          {id: p221, name: methoxypropan2ol, present: 'k01:1.000', ncand: 8, seed: 46632},
+          {id: p222, name: methoxypropan2ol, present: 'k01:1.000', ncand: 8, seed: 85695},
+          {id: p223, name: methoxypropan2ol, present: 'k02:1.000', ncand: 8, seed: 60811},
+          {id: p224, name: methoxypropan2ol, present: 'k02:1.000', ncand: 8, seed: 32325},
+          {id: p225, name: methoxypropanol, present: 'k01:1.000', ncand: 8, seed: 4927},
+          {id: p226, name: methoxypropanol, present: 'k01:1.000', ncand: 8, seed: 50109},
+          {id: p227, name: methoxypropanol, present: 'k02:1.000', ncand: 8, seed: 7846},
+          {id: p228, name: methoxypropanol, present: 'k02:1.000', ncand: 8, seed: 7967},
+          {id: p229, name: methoxypropylamine, present: 'k01:0.612,k02:0.388', ncand: 8, seed: 96837},
+          {id: p230, name: methoxypropylamine, present: 'k01:0.597,k02:0.403', ncand: 8, seed: 34380},
+          {id: p231, name: methoxypropylamine, present: 'k02:0.578,k03:0.422', ncand: 8, seed: 18012},
+          {id: p232, name: methoxypropylamine, present: 'k02:0.781,k03:0.219', ncand: 8, seed: 58880},
+          {id: p233, name: pentanol, present: 'k01:0.784,k02:0.216', ncand: 8, seed: 61827},
+          {id: p234, name: pentanol, present: 'k01:0.590,k02:0.410', ncand: 8, seed: 86494},
+          {id: p235, name: pentanol, present: 'k02:0.635,k03:0.365', ncand: 8, seed: 83260},
+          {id: p236, name: pentanol, present: 'k02:0.587,k03:0.413', ncand: 8, seed: 22940},
+          {id: p237, name: pentenol, present: 'k01:0.762,k02:0.238', ncand: 8, seed: 32933},
+          {id: p238, name: pentenol, present: 'k01:0.708,k02:0.292', ncand: 8, seed: 80409},
+          {id: p239, name: pentenol, present: 'k02:0.566,k03:0.434', ncand: 8, seed: 3647},
+          {id: p240, name: pentenol, present: 'k02:0.591,k03:0.409', ncand: 8, seed: 9050},
+          {id: p241, name: pentylamine, present: 'k01:0.784,k02:0.216', ncand: 8, seed: 46359},
+          {id: p242, name: pentylamine, present: 'k01:0.704,k02:0.296', ncand: 8, seed: 93078},
+          {id: p243, name: pentylamine, present: 'k02:0.798,k03:0.202', ncand: 8, seed: 36782},
+          {id: p244, name: pentylamine, present: 'k02:0.700,k03:0.300', ncand: 8, seed: 7902},
+          {id: p245, name: valeronitrile, present: 'k01:0.621,k02:0.379', ncand: 6, seed: 49740},
+          {id: p246, name: valeronitrile, present: 'k01:0.799,k02:0.201', ncand: 6, seed: 174},
+          {id: p247, name: valeronitrile, present: 'k02:0.761,k03:0.239', ncand: 6, seed: 49679},
+          {id: p248, name: valeronitrile, present: 'k02:0.586,k03:0.414', ncand: 6, seed: 13600},
+          {id: p301, name: aminopropanol, present: 'k01:0.704,k04:0.296', ncand: 5, seed: 19737},
+          {id: p302, name: aminopropanol, present: 'k01:0.745,k04:0.255', ncand: 5, seed: 14325},
+          {id: p303, name: aminopropanol, present: 'k01:0.724,k03:0.276', ncand: 5, seed: 43573},
+          {id: p304, name: aminopropanol, present: 'k01:0.763,k03:0.237', ncand: 5, seed: 82881},
+          {id: p305, name: dimethoxyethane, present: 'k04:0.649,k02:0.351', ncand: 5, seed: 73088},
+          {id: p306, name: dimethoxyethane, present: 'k04:0.681,k02:0.319', ncand: 5, seed: 53500},
+          {id: p307, name: dimethoxyethane, present: 'k04:1.000', ncand: 5, seed: 96652},
+          {id: p308, name: dimethoxyethane, present: 'k04:1.000', ncand: 5, seed: 56113},
+          {id: p309, name: ethoxyethylamine, present: 'k02:0.622,k03:0.378', ncand: 5, seed: 68939},
+          {id: p310, name: ethoxyethylamine, present: 'k02:0.693,k03:0.307', ncand: 5, seed: 24533},
+          {id: p311, name: ethoxyethylamine, present: 'k01:0.610,k02:0.390', ncand: 5, seed: 4378},
+          {id: p312, name: ethoxyethylamine, present: 'k01:0.729,k02:0.271', ncand: 5, seed: 28935}]
+    steps:
+      - uses: actions/checkout@v4
+      - name: scenario
+        run: |
+          docker run --rm -v $PWD:/w python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 \
+            sh /w/pooljob/run_one.sh ${{ matrix.id }} ${{ matrix.name }} '${{ matrix.present }}' ${{ matrix.ncand }} ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'pool_${{ matrix.id }}', path: pooljob/out/}
